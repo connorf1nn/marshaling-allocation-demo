@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Marshaling allocation: illustrative replay</title>
+<style>
+:root{--ink:#1d2330;--mut:#5b6474;--line:#dde1e8;--bg:#f6f7f9;--card:#fff;--acc:#2f6fd0;--warn:#b7791f;--bad:#d64545;--sys:#e0a100;--good:#1e9e6e}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:var(--ink);background:var(--bg)}
+.wrap{max-width:1320px;margin:0 auto;padding:18px 22px 40px}
+h1{font-size:22px;margin:0 0 4px}
+.sub{color:var(--mut);margin:0 0 12px}
+.notice{background:#fff7e6;border:1px solid #f1d08a;border-radius:8px;padding:9px 13px;margin-bottom:14px;color:#6b4e0e}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+.tab{border:1px solid var(--line);background:var(--card);border-radius:8px;padding:9px 14px;cursor:pointer;font-weight:600;color:var(--mut)}
+.tab .n{display:inline-block;width:20px;height:20px;border-radius:50%;background:#e9edf3;text-align:center;line-height:20px;font-size:12px;margin-right:6px}
+.tab.on{border-color:var(--acc);color:var(--ink);box-shadow:0 0 0 2px rgba(47,111,208,.15)}
+.tab.on .n{background:var(--acc);color:#fff}
+.rule{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 14px;margin-bottom:10px;display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+.rule p{margin:0;flex:1;min-width:300px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:7px;overflow:hidden}
+.seg button{border:0;background:#fff;padding:6px 11px;cursor:pointer;font:inherit;color:var(--mut)}
+.seg button.on{background:var(--acc);color:#fff}
+.grid{display:grid;grid-template-columns:1fr;gap:12px}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media(max-width:900px){.row2{grid-template-columns:1fr}}
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.tile{border:1px solid #eef0f4;border-radius:8px;padding:8px 10px}
+.tile small{display:block;color:var(--mut);font-size:12px}
+.tile b{font-size:20px;font-variant-numeric:tabular-nums}
+@media(max-width:1000px){.grid{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.ctrl{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
+.btn{border:1px solid var(--line);background:#fff;border-radius:7px;padding:6px 12px;cursor:pointer;font:inherit;font-weight:600}
+.btn.primary{background:var(--acc);border-color:var(--acc);color:#fff}
+.clock{font-variant-numeric:tabular-nums;font-weight:700;font-size:18px;min-width:62px}
+input[type=range]{flex:1;min-width:160px}
+canvas{width:100%;display:block;border-radius:8px;background:#fbfcfd}
+.legend{display:flex;gap:14px;flex-wrap:wrap;color:var(--mut);font-size:12.5px;margin-top:8px}
+.legend span{display:inline-flex;align-items:center;gap:5px}
+.sw{width:13px;height:13px;border-radius:2px;display:inline-block}
+.kpi{display:flex;justify-content:space-between;align-items:baseline;padding:7px 0;border-bottom:1px solid #eef0f4}
+.kpi:last-child{border-bottom:0}
+.kpi b{font-size:18px;font-variant-numeric:tabular-nums}
+.kpi small{color:var(--mut)}
+h3{font-size:14px;margin:0 0 6px}
+.bars .row{display:grid;grid-template-columns:170px 1fr 54px;gap:6px;align-items:center;font-size:12.5px;margin:4px 0}
+.bars .bar{height:12px;border-radius:3px;background:#c9d3e2}
+.bars .row.on .bar{background:var(--acc)}
+.bars .row.on{font-weight:700}
+.note{color:var(--mut);font-size:12.5px;margin:6px 0 0}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{padding:6px 8px;border-bottom:1px solid #eef0f4;text-align:right}
+th:first-child,td:first-child{text-align:left}
+th{color:var(--mut);font-weight:600;background:#fafbfc}
+tr.hl td{background:#eef4fd;font-weight:600}
+.tip{position:fixed;pointer-events:none;background:#1d2330;color:#fff;padding:6px 9px;border-radius:6px;font-size:12px;display:none;z-index:9}
+details summary{cursor:pointer;font-weight:700;font-size:15px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>How store-to-lane allocation rules behave: an illustrative replay</h1>
+<p class="sub">Sixteen invented stores, one invented day, thirteen dock doors with four marshaling lanes each (eight pallets per lane).</p>
+<div class="notice"><b>Visual aid only.</b> The floor plan, stores and pallet flows are invented to show how each allocation rule works. No real company data is used.</div>
+
+<div class="tabs" id="tabs"></div>
+<div class="rule"><p id="ruletext"></p><span id="radiusBox" style="display:none">Door limit for system overflow&nbsp; <span class="seg" id="radius"><button data-r="2" class="on">2 doors</button><button data-r="4">4 doors</button></span></span><span>Day&nbsp; <span class="seg" id="day"><button data-m="1" class="on">Average</button><button data-m="1.25">Busy</button></span></span></div>
+
+<div class="grid">
+ <div class="card">
+  <div class="ctrl"><button class="btn primary" id="play">Play</button><span class="clock" id="clock">06:00</span><input type="range" id="time" min="0" max="1440" value="0" step="1"><span>Speed&nbsp;<span class="seg" id="speed"><button data-s="2">1x</button><button data-s="6" class="on">3x</button><button data-s="15">8x</button></span></span><button class="btn" id="end">End of day</button></div>
+  <canvas id="cv" width="1340" height="380"></canvas>
+  <div class="legend"><span><i class="sw" style="background:#7a8aa3"></i>Pallet (colored by store)</span><span><i class="sw" style="background:#fff;border:2.5px solid var(--bad)"></i>Spilled by the operator: outside its planned lane</span><span><i class="sw" style="background:#fff;border:2.5px dashed var(--sys)"></i>Placed by the system in an overflow lane</span><span><i class="sw" style="background:#e9edf3"></i>Lane tint: the store whose home lane it is</span></div>
+ </div>
+</div>
+<div class="row2" style="margin-top:12px">
+  <div class="card">
+   <h3>This rule, so far today</h3>
+   <div class="tiles">
+    <div class="tile"><small>Pallets arrived</small><b id="k1">0</b></div>
+    <div class="tile"><small>Spilled outside planned lane</small><b id="k2">0</b></div>
+    <div class="tile"><small>Displaced pallet-hours</small><b id="k3">0</b></div>
+    <div class="tile"><small>Placed by the system</small><b id="k4">0%</b></div>
+    <div class="tile"><small>Stores &gt;2 doors from yesterday</small><b id="k5">–</b></div>
+    <div class="tile"><small>Loader travel (doors per pallet)</small><b id="k6">0</b></div>
+   </div>
+   <p class="note">Displaced pallet-hours: time pallets spend outside their planned lane. Store moves are counted at the end of the day.</p>
+  </div>
+  <div class="card">
+   <h3>All four rules, full example day</h3>
+   <div class="bars" id="cmp1"></div>
+   <p class="note" style="margin-top:2px">Displaced pallet-hours</p>
+   <div class="bars" id="cmp2" style="margin-top:8px"></div>
+   <p class="note" style="margin-top:2px">Stores staged more than 2 doors from yesterday (of 16)</p>
+   <p class="note"><i>Invented example: it shows the direction of each effect, not its size.</i></p>
+  </div>
+</div>
+</div>
+<div class="tip" id="tip"></div>
+<script src="simulation.js"></script>
+</body>
+</html>
